@@ -34,13 +34,33 @@ env:
   APPLY_GOVERNANCE: "true"
 
 jobs:
+  # The Snowflake trial ends around 2026-12-16. After the date in the
+  # SNOWFLAKE_ACTIVE_UNTIL variable, scheduled runs skip themselves instead of
+  # failing every day and opening alert issues. Manual runs still go ahead.
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      active: ${{ steps.check.outputs.active }}
+    steps:
+      - id: check
+        run: |
+          until="${{ vars.SNOWFLAKE_ACTIVE_UNTIL || '2026-12-14' }}"
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$(date -u +%F)" \> "$until" ]; then
+            echo "Snowflake account inactive after $until: skipping scheduled run."
+            echo "active=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "active=true" >> "$GITHUB_OUTPUT"
+          fi
+
   pipeline:
+    needs: gate
+    if: needs.gate.outputs.active == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip

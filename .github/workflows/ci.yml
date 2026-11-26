@@ -23,9 +23,9 @@ jobs:
       DBT_PROFILES_DIR: ${{ github.workspace }}/dbt
       DUCKDB_PATH: ${{ github.workspace }}/data/warehouse.duckdb
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -63,9 +63,9 @@ jobs:
       AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/airflow/dags
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip

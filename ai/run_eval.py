@@ -152,9 +152,12 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--systems", nargs="+", default=["governed", "bare"])
     ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--ids", nargs="*", default=None, help="only these question ids")
     args = ap.parse_args()
 
     questions = yaml.safe_load((HERE / "golden_questions.yml").read_text())[: args.limit]
+    if args.ids:
+        questions = [q for q in questions if q["id"] in set(args.ids)]
     con = connect()
     report = {"run_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "systems": {}}
 
@@ -167,6 +170,8 @@ def main() -> None:
             r["seconds"] = round(time.time() - t0, 1)
             results.append(r)
             print(f"governed {q['id']} {r['outcome']:<22} {r['seconds']:>5}s  {r['note'][:90]}")
+            if not r["passed"] and r.get("sql"):
+                print("  SQL: " + " ".join(r["sql"].split()))
         report["systems"]["governed"] = {"description": "Cortex Analyst over semantic views",
                                          "summary": summarise(results), "results": results}
         save(report)
@@ -179,6 +184,8 @@ def main() -> None:
             r["seconds"] = round(time.time() - t0, 1)
             results.append(r)
             print(f"bare     {q['id']} {r['outcome']:<22} {r['seconds']:>5}s  {r['note'][:90]}")
+            if not r["passed"] and r.get("sql"):
+                print("  SQL: " + " ".join(r["sql"].split()))
         report["systems"]["bare"] = {"description": "Cortex Analyst over the same tables with no glossary",
                                      "summary": summarise(results), "results": results}
     con.close()

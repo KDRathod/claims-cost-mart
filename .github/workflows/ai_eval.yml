@@ -9,6 +9,9 @@ on:
       limit:
         description: "Only run the first N questions (blank = all)"
         required: false
+      ids:
+        description: "Only these question ids, space separated (blank = all)"
+        required: false
       systems:
         description: "Which systems to score"
         type: choice
@@ -32,13 +35,33 @@ env:
   SNOWFLAKE_DATABASE: CLAIMS
 
 jobs:
+  # The Snowflake trial ends around 2026-12-16. After the date in the
+  # SNOWFLAKE_ACTIVE_UNTIL variable, scheduled runs skip themselves instead of
+  # failing every day and opening alert issues. Manual runs still go ahead.
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      active: ${{ steps.check.outputs.active }}
+    steps:
+      - id: check
+        run: |
+          until="${{ vars.SNOWFLAKE_ACTIVE_UNTIL || '2026-12-14' }}"
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$(date -u +%F)" \> "$until" ]; then
+            echo "Snowflake account inactive after $until: skipping scheduled run."
+            echo "active=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "active=true" >> "$GITHUB_OUTPUT"
+          fi
+
   eval:
+    needs: gate
+    if: needs.gate.outputs.active == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -60,11 +83,11 @@ jobs:
 
       - name: Run the eval
         working-directory: ai
-        run: python run_eval.py --systems ${{ inputs.systems || 'governed bare' }} ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }}
+        run: python run_eval.py --systems ${{ inputs.systems || 'governed bare' }} ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }} ${{ inputs.ids && format('--ids {0}', inputs.ids) || '' }}
 
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ai-eval-results
           path: ai/results/
