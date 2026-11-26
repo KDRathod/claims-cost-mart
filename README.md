@@ -29,7 +29,7 @@ questions in plain English without being able to see patient identifiers.
 | Cost estimate at month end | 12.5% average error, vs 74.3% for "paid so far" | `mart_ibnr_backtest` |
 | Cost estimate one month later | 4.0% vs 10.6% | same |
 | AI questions answered correctly, **with** business glossary | **26 / 26** | [AI eval run](https://github.com/KDRathod/claims-cost-mart/actions/runs/45883386676) |
-| Same AI, same tables, **without** glossary | **20 / 26** | same run |
+| Same AI, same tables, **without** glossary | **20 / 26** (4 clear business-definition errors, see [why](ai/results/README.md)) | same run |
 | Requests for SSNs, forecasts, data that does not exist | refused 4 / 4 (both versions) | same run |
 | Production runs | daily on Snowflake since 2026-11-17, all successful | [Snowflake pipeline runs](https://github.com/KDRathod/claims-cost-mart/actions/workflows/snowflake.yml) |
 
