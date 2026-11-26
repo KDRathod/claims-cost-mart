@@ -62,9 +62,9 @@ So the estimate earns its place for the first two reporting cycles and should be
 
 ## Step 5. Prove it, do not assume it
 
-- **72 data tests:** keys, relationships, accepted values, ranges.
+- **72 data tests and 1 unit test:** keys, relationships, accepted values, ranges.
 - **Reconciliation tests:** every dollar in the ledger appears exactly once in the claims fact, the cost mart and the triangle. This catches fan-out joins and dropped rows.
-- **A unit test** pins claim status logic (reversed, denied then paid on appeal, pending, adjusted).
+- **The unit test** pins claim status logic (reversed, denied then paid on appeal, pending, adjusted).
 - **`scripts/replay.py`** loads the feed day by day through the incremental path, builds a second warehouse in one shot with `--full-refresh`, and diffs five facts and marts. Zero differing rows means the incremental logic is equivalent to a full rebuild.
 - **Why it matters:** the replay found a bug no single build could: staging referenced a column that did not exist yet in early history.
 
@@ -92,8 +92,8 @@ Every push runs, on DuckDB with no secrets: unit tests, a full dbt build with al
 
 - **What:** two Snowflake semantic views define the metrics once (denial rate, PMPM, IBNR) over de-identified marts. Cortex Analyst turns questions into SQL using only those views.
 - **Why a semantic layer:** an LLM pointed at raw tables has to guess joins and metric definitions. PMPM is the trap: averaging row-level PMPM is wrong, total paid over total member months is right. The semantic view encodes that once.
-- **How it is measured:** 26 answerable questions with hand-written SQL, plus 4 that should be refused (PII, forecasts, data that does not exist). The eval runs the model's SQL and compares result sets, not SQL text. A raw text-to-SQL baseline answers the same questions with table and column names only.
-- **Results:** see the README. The numbers come from `ai/results/latest.json`, written by the eval run.
+- **How it is measured:** 26 answerable questions with hand-written SQL, plus 4 that should be refused (PII, forecasts, data that does not exist). The eval runs the model's SQL and compares result sets, not SQL text. The same AI then answers the same questions over a generated view with the same tables and joins but no descriptions, metrics or instructions, so the only difference is the glossary.
+- **Results:** with the glossary 26 of 26 answerable questions were right; the same AI on the same tables without the glossary got 20 of 26. All six misses depend on a business definition (rates, categories, PMPM). Both versions refused all 4 out-of-scope questions. Details in [ai/results](../ai/results/README.md).
 
 ## Tool choices in one table
 
