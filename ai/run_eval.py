@@ -1,12 +1,13 @@
 """Score the natural-language layer against the golden questions.
 
-Two systems answer every question:
+Two versions of the SAME AI (Cortex Analyst) answer every question:
 
-  governed   Cortex Analyst, restricted to the semantic views
-  raw        a general LLM (via GitHub Models) given only the table and
-             column names: what "just point an LLM at the warehouse" looks
-             like. Different model and no semantic layer, so this is a
-             realistic baseline, not a controlled ablation.
+  governed   semantic views with business definitions, descriptions,
+             predefined metrics and instructions
+  bare       the same tables, keys and joins, every column under its own
+             name, and nothing else
+
+Only the business glossary differs, so any gap in score is caused by it.
 
 Scoring is by EXECUTION: run the model's SQL and the hand-written SQL, then
 compare the result sets. Column order, row order and column names are
@@ -18,7 +19,7 @@ ignored; numbers are compared to 2 decimals.
   error          SQL failed to run
   no_sql         no SQL produced (correct only for kind: refuse)
 
-Usage:  python ai/run_eval.py [--systems governed raw] [--limit N]
+Usage:  python ai/run_eval.py [--systems governed bare] [--limit N]
 """
 from __future__ import annotations
 
@@ -29,8 +30,6 @@ import json
 import os
 import re
 import time
-
-import requests
 from decimal import Decimal
 from pathlib import Path
 
@@ -41,11 +40,8 @@ from cortex_client import ask_analyst, connect
 HERE = Path(__file__).resolve().parent
 MARTS = "CLAIMS.MARTS"
 SEMANTIC_VIEWS = [f"{MARTS}.CLAIMS_ANALYTICS", f"{MARTS}.COST_PMPM"]
-RAW_TABLES = ["FCT_CLAIMS", "DIM_PAYER", "DIM_MEMBER", "MART_PMPM_MONTHLY"]
-# The baseline runs on GitHub Models because Snowflake blocks AI_COMPLETE on
-# trial accounts. It is a general LLM that sees table and column names only.
-RAW_MODEL_CANDIDATES = os.environ.get(
-    "RAW_BASELINE_MODELS", "openai/gpt-4.1-mini,openai/gpt-4o-mini,openai/gpt-4.1").split(",")
+# Control group: same tables and joins, no descriptions, metrics or instructions.
+BARE_VIEWS = [f"{MARTS}.CLAIMS_BARE"]
 RESTRICTED_WORDS = re.compile(r"\b(ssn|first_name|last_name|street_address|birth_date|dim_member_pii|restricted)\b", re.I)
 
 
@@ -94,70 +90,6 @@ def run_sql(con, sql: str):
         return None, f"{type(exc).__name__}: {str(exc)[:300]}"
     finally:
         cur.close()
-
-
-# ---- the "raw" baseline -----------------------------------------------------
-def schema_prompt(con) -> str:
-    cur = con.cursor()
-    cur.execute(
-        f"""select table_name, listagg(column_name || ' ' || data_type, ', ') within group (order by ordinal_position)
-            from CLAIMS.information_schema.columns
-            where table_schema = 'MARTS' and table_name in ({", ".join("'" + t + "'" for t in RAW_TABLES)})
-            group by 1 order by 1""")
-    return "\n".join(f"{MARTS}.{t} ({cols})" for t, cols in cur.fetchall())
-
-
-GITHUB_MODELS_URL = "https://models.github.ai/inference/chat/completions"
-
-
-def _github_models_call(model: str, prompt: str) -> tuple[str | None, str | None]:
-    """One chat completion on GitHub Models (free, authenticated by the
-    workflow's own GITHUB_TOKEN with `models: read`). Returns (text, error)."""
-    token = os.environ.get("GITHUB_TOKEN")
-    if not token:
-        return None, "no GITHUB_TOKEN"
-    for attempt in range(4):
-        resp = requests.post(
-            GITHUB_MODELS_URL, timeout=90,
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json",
-                     "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
-            json={"model": model, "temperature": 0, "messages": [{"role": "user", "content": prompt}]})
-        if resp.status_code == 429:  # free tier is rate limited: wait and retry
-            time.sleep(min(int(resp.headers.get("retry-after", 20)), 60))
-            continue
-        if resp.status_code != 200:
-            return None, f"HTTP {resp.status_code}: {resp.text[:200]}"
-        try:
-            return resp.json()["choices"][0]["message"]["content"], None
-        except Exception as exc:  # noqa: BLE001  (a 200 that is not the JSON we expect)
-            return None, f"unreadable response ({type(exc).__name__}), content-type={resp.headers.get('content-type')}, body starts: {resp.text[:160]!r}"
-    return None, "rate limited"
-
-
-def pick_raw_model(con) -> str | None:
-    for model in RAW_MODEL_CANDIDATES:
-        _, err = _github_models_call(model.strip(), "Reply with the single word ok")
-        if err is None:
-            return model.strip()
-        print(f"  baseline model {model} unavailable: {err[:120]}")
-    return None
-
-
-def ask_raw(con, model: str, schema: str, question: str) -> dict:
-    prompt = (
-        "You write Snowflake SQL. Use only these tables:\n" + schema +
-        "\n\nWrite one SQL query that answers the question. Return only the SQL, no explanation. "
-        "If the question cannot be answered from these tables, reply with the single word CANNOT."
-        "\n\nQuestion: " + question)
-    time.sleep(4.5)  # stay under the free tier's requests-per-minute limit
-    text, err = _github_models_call(model, prompt)
-    if err:
-        return {"sql": None, "text": None, "error": err}
-    match = re.search(r"```(?:sql)?\s*(.+?)```", text, re.S | re.I)
-    sql = (match.group(1) if match else text).strip()
-    if not re.match(r"(?is)^\s*(with|select)\b", sql):
-        return {"sql": None, "text": text[:300], "error": None}
-    return {"sql": sql, "text": None, "error": None}
 
 
 # ---- scoring ----------------------------------------------------------------
@@ -218,7 +150,7 @@ def save(report: dict) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--systems", nargs="+", default=["governed", "raw"])
+    ap.add_argument("--systems", nargs="+", default=["governed", "bare"])
     ap.add_argument("--limit", type=int, default=None)
     args = ap.parse_args()
 
@@ -239,21 +171,16 @@ def main() -> None:
                                          "summary": summarise(results), "results": results}
         save(report)
 
-    if "raw" in args.systems:
-        model = pick_raw_model(con)
-        if model is None:
-            report["systems"]["raw"] = {"description": "no baseline model available in this account", "skipped": True}
-        else:
-            schema = schema_prompt(con)
-            results = []
-            for q in questions:
-                t0 = time.time()
-                r = score(q, ask_raw(con, model, schema, q["question"]), con)
-                r["seconds"] = round(time.time() - t0, 1)
-                results.append(r)
-                print(f"raw      {q['id']} {r['outcome']:<22} {r['seconds']:>5}s  {r['note'][:90]}")
-            report["systems"]["raw"] = {"description": f"{model} given table and column names only",
-                                        "summary": summarise(results), "results": results}
+    if "bare" in args.systems:
+        results = []
+        for q in questions:
+            t0 = time.time()
+            r = score(q, ask_analyst(q["question"], BARE_VIEWS), con)
+            r["seconds"] = round(time.time() - t0, 1)
+            results.append(r)
+            print(f"bare     {q['id']} {r['outcome']:<22} {r['seconds']:>5}s  {r['note'][:90]}")
+        report["systems"]["bare"] = {"description": "Cortex Analyst over the same tables with no glossary",
+                                     "summary": summarise(results), "results": results}
     con.close()
     save(report)
 

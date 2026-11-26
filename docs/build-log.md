@@ -62,3 +62,8 @@ production lesson.
 - **What happened:** all 30 Cortex Analyst questions ran, then the baseline's first call returned something that was not JSON, the script raised, and nothing had been written to disk. The Analyst answers were paid for and gone.
 - **Fix:** results are saved after each system finishes, the baseline call reports an unreadable response as an error instead of raising, and the workflow can run one system on its own (`systems: raw`) so a cheap part can be debugged without re-running the expensive part.
 - **Lesson:** checkpoint after every costly step. This is the same idea as an idempotent loader: a failure late in a run should not force you to redo, or re-pay for, the work before it.
+
+## 12. The comparison baseline was replaced with a cleaner experiment
+- **What happened:** the plain-LLM baseline on GitHub Models kept returning a bare `OK` instead of an answer, so the eval had nothing to compare against.
+- **Decision:** drop it and compare the same AI (Cortex Analyst) with and without the business glossary. The control view `CLAIMS_BARE` is generated from the table structure: same tables, keys and joins, every column under its own name, no descriptions, no predefined metrics, no instructions.
+- **Why this is better:** the old baseline changed two things at once (a different model and no semantic layer), so a gap could not be blamed on either. Now only one thing changes.

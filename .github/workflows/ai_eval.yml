@@ -1,7 +1,7 @@
 name: AI eval
 
 # Scores the natural-language layer (Cortex Analyst over the semantic views)
-# against the golden questions, next to a raw text-to-SQL baseline.
+# against the golden questions, next to the same AI with no business glossary.
 # Manual and weekly: each run costs Cortex credits, so it is not on every push.
 on:
   workflow_dispatch:
@@ -12,8 +12,8 @@ on:
       systems:
         description: "Which systems to score"
         type: choice
-        options: ["governed raw", "governed", "raw"]
-        default: "governed raw"
+        options: ["governed bare", "governed", "bare"]
+        default: "governed bare"
   schedule:
     - cron: "43 12 * * 1"   # Mondays 06:43 US Central
 
@@ -23,7 +23,6 @@ concurrency:
 
 permissions:
   contents: read
-  models: read   # lets the built-in token call GitHub Models for the baseline
 
 env:
   SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
@@ -61,9 +60,7 @@ jobs:
 
       - name: Run the eval
         working-directory: ai
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python run_eval.py --systems ${{ inputs.systems || 'governed raw' }} ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }}
+        run: python run_eval.py --systems ${{ inputs.systems || 'governed bare' }} ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }}
 
       - name: Upload results
         if: always()
